@@ -1,0 +1,164 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  PATIENT
+  NUTRITIONIST
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum RecommendationType {
+  NUTRITIONIST
+  AI
+}
+
+enum CalorieEntrySource {
+  NUTRITIONIST
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String?
+  role      UserRole?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  patient       Patient?
+  nutritionist  Nutritionist?
+
+  @@index([email])
+  @@index([role])
+}
+
+model Patient {
+  id              String        @id @default(uuid())
+  userId          String        @unique
+  name            String
+  age             Int
+  gender          Gender
+  height          Decimal       @db.Decimal(5, 2)
+  initialWeight   Decimal       @db.Decimal(5, 2)
+  nutritionistId  String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nutritionist      Nutritionist?       @relation(fields: [nutritionistId], references: [id])
+  weightRecords     WeightRecord[]
+  mealPhotos        MealPhoto[]
+  physicalActivities PhysicalActivity[]
+  calorieEntries    CalorieEntry[]
+  recommendations   Recommendation[]
+
+  @@index([userId])
+  @@index([nutritionistId])
+}
+
+model Nutritionist {
+  id        String    @id @default(uuid())
+  userId    String    @unique
+  code      String    @unique
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  patients  Patient[]
+
+  @@index([userId])
+  @@index([code])
+}
+
+model WeightRecord {
+  id        String   @id @default(uuid())
+  patientId String
+  date      DateTime @db.Date
+  weight    Decimal  @db.Decimal(5, 2)
+  height    Decimal? @db.Decimal(5, 2)
+  createdAt DateTime @default(now())
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@unique([patientId, date])
+  @@index([patientId])
+  @@index([date])
+}
+
+model MealPhoto {
+  id          String   @id @default(uuid())
+  patientId   String
+  date        DateTime @db.Date
+  url         String
+  filename    String
+  description String?
+  createdAt   DateTime @default(now())
+
+  patient      Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  calorieEntry CalorieEntry?
+
+  @@index([patientId])
+  @@index([date])
+}
+
+model PhysicalActivity {
+  id               String   @id @default(uuid())
+  patientId        String
+  date             DateTime @db.Date
+  description      String
+  estimatedCalories Int
+  createdAt        DateTime @default(now())
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([date])
+}
+
+model CalorieEntry {
+  id         String            @id @default(uuid())
+  patientId  String
+  date       DateTime          @db.Date
+  calories   Int
+  source     CalorieEntrySource @default(NUTRITIONIST)
+  mealPhotoId String?          @unique
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  patient   Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  mealPhoto MealPhoto? @relation(fields: [mealPhotoId], references: [id], onDelete: SetNull)
+
+  @@index([patientId])
+  @@index([date])
+}
+
+model Recommendation {
+  id        String            @id @default(uuid())
+  patientId String
+  date      DateTime
+  title     String
+  content   String
+  type      RecommendationType
+  read      Boolean           @default(false)
+  createdAt DateTime          @default(now())
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([date])
+  @@index([type])
+}
+
