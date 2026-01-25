@@ -10,6 +10,8 @@ import {
   createCalorieEntrySchema,
   updateMealPhotoCaloriesSchema,
   updatePhysicalActivityCaloriesSchema,
+  synthesizeDescriptionSchema,
+  editDescriptionSchema,
 } from '../utils/validators';
 import { AppError } from '../middleware/error.middleware';
 import { authenticate, AuthRequest, requireRole } from '../middleware/auth.middleware';
@@ -18,6 +20,7 @@ import { parseLocalDate, isValidDateRange, getTodayUTC } from '../utils/date-hel
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import { transcribeAudio, synthesizeDescription, editDescription, generateNutritionTable, estimateCaloriesBurned } from '../services/openai.service';
 
 const router = Router();
 
@@ -102,6 +105,25 @@ const upload = multer({
       return cb(null, true);
     } else {
       cb(new Error('Only image files are allowed'));
+    }
+  },
+});
+
+// Configure multer for audio uploads (memory storage, no need to save files)
+const audioUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10MB for audio files
+  },
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = /webm|mp3|wav|ogg|m4a/;
+    const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
+    const mimetype = /audio\//.test(file.mimetype);
+    
+    if ((mimetype || extname) && allowedTypes.test(path.extname(file.originalname).toLowerCase())) {
+      return cb(null, true);
+    } else {
+      cb(new Error('Only audio files are allowed (webm, mp3, wav, ogg, m4a)'));
     }
   },
 });
@@ -368,12 +390,54 @@ router.post('/me/physical-activities', authenticate, requireRole('PATIENT'), asy
       return next(new AppError('Date must be within the last week and not in the future', 400));
     }
     
+    let estimatedCalories = validated.estimatedCalories || 0;
+    let aiEstimated = false;
+    let questions: string[] | undefined;
+    
+    // If calories not provided or 0, estimate with AI
+    if (!validated.estimatedCalories || validated.estimatedCalories === 0) {
+      try {
+        // Get patient data for more accurate estimation
+        const weightRecords = await prisma.weightRecord.findMany({
+          where: { patientId: patient.id },
+          orderBy: { date: 'desc' },
+          take: 1,
+        });
+        
+        const latestWeight = weightRecords.length > 0 ? Number(weightRecords[0].weight) : Number(patient.initialWeight);
+        const latestHeight = weightRecords.length > 0 && weightRecords[0].height 
+          ? Number(weightRecords[0].height) 
+          : Number(patient.height);
+        
+        const patientData = {
+          weight: latestWeight,
+          height: latestHeight,
+          age: patient.age,
+          gender: patient.gender,
+        };
+        
+        const estimationResult = await estimateCaloriesBurned(
+          validated.description.trim(),
+          patientData
+        );
+        
+        estimatedCalories = estimationResult.calories;
+        aiEstimated = true;
+        questions = estimationResult.questions;
+      } catch (aiError: any) {
+        // If AI estimation fails, log error but continue with 0 calories
+        // Frontend can handle this case
+        console.error('Error estimating calories with AI:', aiError);
+        // Don't throw error, just use 0 calories
+      }
+    }
+    
     const physicalActivity = await prisma.physicalActivity.create({
       data: {
         patientId: patient.id,
         date: activityDate,
         description: validated.description.trim(),
-        estimatedCalories: validated.estimatedCalories,
+        estimatedCalories: estimatedCalories,
       },
     });
     
@@ -383,10 +447,15 @@ router.post('/me/physical-activities', authenticate, requireRole('PATIENT'), asy
       date: physicalActivity.date.toISOString().split('T')[0],
       description: physicalActivity.description,
       estimatedCalories: physicalActivity.estimatedCalories,
+      aiEstimated: aiEstimated,
+      questions: questions,
     });
   } catch (error: any) {
     if (error.name === 'ZodError') {
       return next(new AppError('Validation failed', 400));
+    }
+    if (error.message?.includes('OpenAI API key')) {
+      return next(new AppError('Calories estimation service is not configured', 503));
     }
     next(error);
   }
@@ -822,6 +891,130 @@ router.patch('/:patientId/physical-activities/:activityId/calories', authenticat
   } catch (error: any) {
     if (error.name === 'ZodError') {
       return next(new AppError('Validation failed', 400));
+    }
+    next(error);
+  }
+});
+
+// POST /api/v1/patients/me/transcribe-audio
+router.post('/me/transcribe-audio', authenticate, requireRole('PATIENT'), audioUpload.single('audio'), async (req: AuthRequest, res: Response, next) => {
+  try {
+    const file = req.file;
+    if (!file) {
+      return next(new AppError('Audio file is required', 400));
+    }
+
+    // Validate file
+    const allowedExtensions = ['.webm', '.mp3', '.wav', '.ogg', '.m4a'];
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (!allowedExtensions.includes(ext)) {
+      return next(new AppError('Invalid audio format. Supported formats: webm, mp3, wav, ogg, m4a', 400));
+    }
+
+    // Transcribe audio
+    const transcription = await transcribeAudio(file.buffer, file.originalname);
+
+    res.json({
+      transcription,
+    });
+  } catch (error: any) {
+    if (error.message?.includes('OpenAI API key')) {
+      return next(new AppError('Voice transcription service is not configured', 503));
+    }
+    next(error);
+  }
+});
+
+// POST /api/v1/patients/me/synthesize-description
+router.post('/me/synthesize-description', authenticate, requireRole('PATIENT'), async (req: AuthRequest, res: Response, next) => {
+  try {
+    const validated = synthesizeDescriptionSchema.parse(req.body);
+    
+    const result = await synthesizeDescription(validated.transcription, validated.context);
+
+    res.json({
+      description: result.description,
+      questions: result.questions,
+    });
+  } catch (error: any) {
+    if (error.name === 'ZodError') {
+      return next(new AppError('Validation failed', 400));
+    }
+    if (error.message?.includes('OpenAI API key')) {
+      return next(new AppError('Voice synthesis service is not configured', 503));
+    }
+    next(error);
+  }
+});
+
+// POST /api/v1/patients/me/edit-description
+router.post('/me/edit-description', authenticate, requireRole('PATIENT'), async (req: AuthRequest, res: Response, next) => {
+  try {
+    const validated = editDescriptionSchema.parse(req.body);
+    
+    const editedDescription = await editDescription(
+      validated.description,
+      validated.command,
+      validated.context
+    );
+
+    res.json({
+      description: editedDescription,
+    });
+  } catch (error: any) {
+    if (error.name === 'ZodError') {
+      return next(new AppError('Validation failed: ' + error.errors.map((e: any) => e.message).join(', '), 400));
+    }
+    if (error.message?.includes('OpenAI API key')) {
+      return next(new AppError('Voice editing service is not configured', 503));
+    }
+    next(error);
+  }
+});
+
+// GET /api/v1/patients/:patientId/meal-photos/:photoId/nutrition-table
+router.get('/:patientId/meal-photos/:photoId/nutrition-table', authenticate, requireRole('NUTRITIONIST'), async (req: AuthRequest, res: Response, next) => {
+  try {
+    const { patientId, photoId } = req.params;
+    
+    // Verify nutritionist has access to this patient
+    const nutritionist = await getNutritionistFromUser(req.user!.userId);
+    const patient = await prisma.patient.findUnique({
+      where: { id: patientId },
+    });
+    
+    if (!patient) {
+      return next(new AppError('Patient not found', 404));
+    }
+    
+    if (patient.nutritionistId !== nutritionist.id) {
+      return next(new AppError('Access denied. Patient does not belong to this nutritionist', 403));
+    }
+    
+    // Get meal photo with description
+    const mealPhoto = await prisma.mealPhoto.findUnique({
+      where: { id: photoId },
+    });
+    
+    if (!mealPhoto) {
+      return next(new AppError('Meal photo not found', 404));
+    }
+    
+    if (mealPhoto.patientId !== patientId) {
+      return next(new AppError('Meal photo does not belong to this patient', 403));
+    }
+    
+    if (!mealPhoto.description) {
+      return next(new AppError('Meal photo does not have a description', 400));
+    }
+    
+    // Generate nutrition table
+    const nutritionTable = await generateNutritionTable(mealPhoto.description);
+    
+    res.json(nutritionTable);
+  } catch (error: any) {
+    if (error.message?.includes('OpenAI API key')) {
+      return next(new AppError('Nutrition table generation service is not configured', 503));
     }
     next(error);
   }

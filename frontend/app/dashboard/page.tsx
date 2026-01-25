@@ -38,7 +38,10 @@ import { format } from "date-fns";
 export default function DashboardPage() {
   const router = useRouter();
   const { user, loading: userLoading } = useCurrentUser();
-  const { patients } = usePatientsForNutritionist(user?.id);
+  // Only call usePatientsForNutritionist if user is a nutritionist
+  const { patients } = usePatientsForNutritionist(
+    user?.role === "NUTRITIONIST" ? user?.id : undefined
+  );
   
   // Call all hooks before any conditional returns
   const patientId = user?.id;

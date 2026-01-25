@@ -67,6 +67,7 @@ export default function PatientDetailPage({ params }: PageProps) {
   // Use useState to avoid hydration mismatch - initialize empty, set in useEffect
   const [todayStr, setTodayStr] = useState<string>("");
   const [selectedDate, setSelectedDate] = useState<string>("");
+  const [selectedActivityDate, setSelectedActivityDate] = useState<string>("");
   
   // Set today only on client side to avoid hydration mismatch
   // Use UTC to ensure consistent date regardless of timezone
@@ -76,6 +77,7 @@ export default function PatientDetailPage({ params }: PageProps) {
     const today = format(todayUTC, "yyyy-MM-dd");
     setTodayStr(today);
     setSelectedDate(today);
+    setSelectedActivityDate(today);
   }, []);
   const [photoCalorieInputs, setPhotoCalorieInputs] = useState<Record<string, string>>({});
   const [activityCalorieInputs, setActivityCalorieInputs] = useState<Record<string, string>>({});
@@ -125,18 +127,6 @@ export default function PatientDetailPage({ params }: PageProps) {
       return { ...preservedInputs, ...initialInputs };
     });
   }, [mealPhotos, selectedDate]);
-  
-  // Log initialization only on client side after hydration
-  useEffect(() => {
-    if (!selectedDate || mealPhotos.length === 0) return;
-    const photosForSelectedDate = mealPhotos.filter((p) => p.date.split("T")[0] === selectedDate);
-    const initialInputs: Record<string, string> = {};
-    photosForSelectedDate.forEach((photo) => {
-      if (photo.calories !== undefined && photo.calories !== null) {
-        initialInputs[photo.id] = photo.calories.toString();
-      }
-    });
-  }, [selectedDate, mealPhotos]);
 
   // Initialize activity calorie inputs with existing values when activities load
   useEffect(() => {
@@ -178,6 +168,31 @@ export default function PatientDetailPage({ params }: PageProps) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mealPhotos, todayStr]);
+
+  // Update selectedActivityDate when activities change - set to first available date if current has no activities
+  useEffect(() => {
+    if (activities.length === 0) return;
+
+    const activitiesByDateTemp: Record<string, typeof activities> = {};
+    activities.forEach((activity) => {
+      const date = activity.date.split("T")[0];
+      if (!activitiesByDateTemp[date]) {
+        activitiesByDateTemp[date] = [];
+      }
+      activitiesByDateTemp[date].push(activity);
+    });
+    const availableActivityDatesTemp = Object.keys(activitiesByDateTemp).sort((a, b) => b.localeCompare(a));
+    
+    // If no date selected or selected date has no activities, set to first available (prefer today)
+    if (availableActivityDatesTemp.length > 0) {
+      const currentSelectedActivityDate = selectedActivityDate;
+      if (!currentSelectedActivityDate || !activitiesByDateTemp[currentSelectedActivityDate]) {
+        const newDate = availableActivityDatesTemp.includes(todayStr) ? todayStr : availableActivityDatesTemp[0];
+        setSelectedActivityDate(newDate);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activities, todayStr]);
 
   // Redirect if user is not a nutritionist
   useEffect(() => {
@@ -595,7 +610,7 @@ export default function PatientDetailPage({ params }: PageProps) {
                                 disabled={
                                   savingPhotoId === photo.id ||
                                   (!photoCalorieInputs[photo.id] && !hasCalories) ||
-                                  (photoCalorieInputs[photo.id] && parseInt(photoCalorieInputs[photo.id]) <= 0)
+                                  !!(photoCalorieInputs[photo.id] && parseInt(photoCalorieInputs[photo.id]) <= 0)
                                 }
                                 className="w-full"
                                 variant={hasCalories ? "outline" : "default"}
@@ -656,22 +671,42 @@ export default function PatientDetailPage({ params }: PageProps) {
           <TabsContent value="actividad" className="space-y-6">
             {availableActivityDates.length > 0 ? (
               <>
-                {availableActivityDates.map((date) => {
-                  const dayActivities = activitiesByDate[date];
-                  return (
-                    <Card key={date}>
-                      <CardHeader>
-                        <CardTitle>
-                          {format(parseISO(date + "T12:00:00"), "d 'de' MMMM, yyyy", {
-                            locale: es,
-                          })}
-                        </CardTitle>
-                        <p className="mt-1 text-sm text-neutral-600">
-                          {dayActivities.length} actividad{dayActivities.length > 1 ? "es" : ""}
-                        </p>
-                      </CardHeader>
-                      <CardContent className="space-y-4">
-                        {dayActivities.map((activity) => (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Actividad Física</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <FormInput
+                      label="Fecha"
+                      type="date"
+                      value={selectedActivityDate}
+                      onChange={(e) => setSelectedActivityDate(e.target.value)}
+                      max={todayStr || (() => {
+                        const now = new Date();
+                        const todayUTC = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+                        return format(todayUTC, "yyyy-MM-dd");
+                      })()}
+                      min={availableActivityDates.length > 0 ? availableActivityDates[availableActivityDates.length - 1] : undefined}
+                      helperText="Selecciona una fecha para ver las actividades del día"
+                    />
+                  </CardContent>
+                </Card>
+
+                {/* Activities for selected date */}
+                {selectedActivityDate && activitiesByDate[selectedActivityDate] && activitiesByDate[selectedActivityDate].length > 0 ? (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>
+                        {format(parseISO(selectedActivityDate + "T12:00:00"), "d 'de' MMMM, yyyy", {
+                          locale: es,
+                        })}
+                      </CardTitle>
+                      <p className="mt-1 text-sm text-neutral-600">
+                        {activitiesByDate[selectedActivityDate].length} actividad{activitiesByDate[selectedActivityDate].length > 1 ? "es" : ""}
+                      </p>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      {activitiesByDate[selectedActivityDate].map((activity) => (
                           <div
                             key={activity.id}
                             className="rounded-lg border border-neutral-200 p-4 space-y-3"
@@ -724,8 +759,18 @@ export default function PatientDetailPage({ params }: PageProps) {
                         ))}
                       </CardContent>
                     </Card>
-                  );
-                })}
+                ) : selectedActivityDate && availableActivityDates.length > 0 ? (
+                  <Card>
+                    <CardContent className="p-12 text-center">
+                      <p className="text-neutral-600 mb-2">
+                        No hay actividades físicas para la fecha seleccionada ({format(parseISO(selectedActivityDate + "T12:00:00"), "d 'de' MMMM, yyyy", { locale: es })}).
+                      </p>
+                      <p className="text-sm text-neutral-500">
+                        Fechas disponibles con actividades: {availableActivityDates.map(d => format(parseISO(d + "T12:00:00"), "d/M/yyyy", { locale: es })).join(", ")}
+                      </p>
+                    </CardContent>
+                  </Card>
+                ) : null}
               </>
             ) : (
               <Card>
@@ -790,4 +835,3 @@ export default function PatientDetailPage({ params }: PageProps) {
     </div>
   );
 }
-

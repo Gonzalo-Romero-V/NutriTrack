@@ -14,6 +14,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCurrentUser } from "@/hooks/use-mock-data";
 import { useMealPhotos, usePhysicalActivities } from "@/hooks/use-mock-data";
 import { toast } from "sonner";
+import { VoiceRecorder } from "@/components/forms/VoiceRecorder";
+import { VoiceResult } from "@/components/forms/VoiceResult";
 
 export default function RegistrarAlimentacionPage() {
   const router = useRouter();
@@ -23,6 +25,11 @@ export default function RegistrarAlimentacionPage() {
 
   const [photos, setPhotos] = useState<MealPhotoWithDescription[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [voiceResult, setVoiceResult] = useState<{
+    transcription: string;
+    synthesized: string;
+    questions?: string[];
+  } | null>(null);
   
   // Date for photos (default: today, max: 1 week ago)
   // Use UTC to ensure consistent date regardless of timezone
@@ -40,6 +47,7 @@ export default function RegistrarAlimentacionPage() {
     formState: { errors },
     reset,
     watch,
+    setValue,
   } = useForm<{ description: string; activityDate: string }>({
     defaultValues: {
       activityDate: today,
@@ -47,6 +55,28 @@ export default function RegistrarAlimentacionPage() {
   });
 
   const activityDate = watch("activityDate");
+  const description = watch("description");
+
+  const handleVoiceComplete = (
+    transcription: string,
+    synthesized: string,
+    questions?: string[]
+  ) => {
+    setVoiceResult({ transcription, synthesized, questions });
+  };
+
+  const handleVoiceAccept = (description: string) => {
+    setValue("description", description);
+    setVoiceResult(null);
+  };
+
+  const handleVoiceEdit = (description: string) => {
+    setValue("description", description);
+  };
+
+  const handleVoiceReject = () => {
+    setVoiceResult(null);
+  };
 
   const handlePhotoUpload = async () => {
     if (photos.length === 0) return;
@@ -84,9 +114,23 @@ export default function RegistrarAlimentacionPage() {
       );
 
       if (newActivity) {
-        toast.success(
-          `Actividad guardada. Calorías estimadas: ${newActivity.estimatedCalories} kcal`
-        );
+        const aiEstimated = (newActivity as any).aiEstimated;
+        const questions = (newActivity as any).questions;
+        
+        if (aiEstimated) {
+          toast.success(
+            `Actividad guardada. Calorías estimadas por IA: ${newActivity.estimatedCalories} kcal`,
+            {
+              description: questions && questions.length > 0 
+                ? `La IA tiene algunas preguntas: ${questions.join(", ")}`
+                : undefined,
+            }
+          );
+        } else {
+          toast.success(
+            `Actividad guardada. Calorías estimadas: ${newActivity.estimatedCalories} kcal`
+          );
+        }
         reset({ description: "", activityDate: today });
       }
     } catch (error) {
@@ -160,14 +204,40 @@ export default function RegistrarAlimentacionPage() {
                 error={errors.activityDate?.message}
                 helperText="Puedes registrar actividades de hasta 1 semana atrás"
               />
-              <FormTextarea
-                label="Descripción de actividad física"
-                placeholder="Ej: Caminé 30 minutos por el parque, luego fui al gimnasio y hice pesas durante 45 minutos"
-                rows={4}
-                {...register("description")}
-                error={errors.description?.message}
-                helperText="El sistema estimará automáticamente las calorías gastadas basándose en palabras clave como 'caminar', 'correr', 'gimnasio', etc."
-              />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium text-neutral-900">
+                    Descripción de actividad física
+                  </label>
+                  <VoiceRecorder
+                    context="activity"
+                    onTranscriptionComplete={handleVoiceComplete}
+                    onError={(error) => {
+                      toast.error(error);
+                    }}
+                  />
+                </div>
+                <FormTextarea
+                  placeholder="Ej: Caminé 30 minutos por el parque, luego fui al gimnasio y hice pesas durante 45 minutos"
+                  rows={4}
+                  {...register("description")}
+                  error={errors.description?.message}
+                  helperText="El sistema estimará automáticamente las calorías gastadas usando IA basándose en tu descripción. No necesitas ingresar las calorías manualmente."
+                />
+                
+                {/* Voice Result */}
+                {voiceResult && (
+                  <VoiceResult
+                    transcription={voiceResult.transcription}
+                    synthesized={voiceResult.synthesized}
+                    questions={voiceResult.questions}
+                    onAccept={handleVoiceAccept}
+                    onEdit={handleVoiceEdit}
+                    onReject={handleVoiceReject}
+                    context="activity"
+                  />
+                )}
+              </div>
 
               <div className="flex justify-end">
                 <Button type="submit">Guardar actividad</Button>

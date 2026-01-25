@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { VoiceRecorder } from "./VoiceRecorder";
+import { VoiceResult } from "./VoiceResult";
 
 export interface MealPhotoWithDescription {
   file: File;
@@ -32,6 +34,11 @@ export function MealPhotoUpload({
 }: MealPhotoUploadProps) {
   const [isDragging, setIsDragging] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const [voiceResults, setVoiceResults] = React.useState<Record<number, {
+    transcription: string;
+    synthesized: string;
+    questions?: string[];
+  }>>({});
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -122,6 +129,41 @@ export function MealPhotoUpload({
     onPhotosChange(newPhotos);
   };
 
+  const handleVoiceComplete = (
+    index: number,
+    transcription: string,
+    synthesized: string,
+    questions?: string[]
+  ) => {
+    setVoiceResults((prev) => ({
+      ...prev,
+      [index]: { transcription, synthesized, questions },
+    }));
+  };
+
+  const handleVoiceAccept = (index: number, description: string) => {
+    updateDescription(index, description);
+    // Clear voice result after accepting
+    setVoiceResults((prev) => {
+      const newResults = { ...prev };
+      delete newResults[index];
+      return newResults;
+    });
+  };
+
+  const handleVoiceEdit = (index: number, description: string) => {
+    updateDescription(index, description);
+  };
+
+  const handleVoiceReject = (index: number) => {
+    // Clear voice result
+    setVoiceResults((prev) => {
+      const newResults = { ...prev };
+      delete newResults[index];
+      return newResults;
+    });
+  };
+
   const createPreviewUrl = (file: File): string => {
     return URL.createObjectURL(file);
   };
@@ -196,9 +238,20 @@ export function MealPhotoUpload({
                   </button>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor={`description-${index}`} className="text-sm">
-                    Descripción (opcional)
-                  </Label>
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor={`description-${index}`} className="text-sm">
+                      Descripción (opcional)
+                    </Label>
+                    <VoiceRecorder
+                      context="meal"
+                      onTranscriptionComplete={(transcription, synthesized, questions) =>
+                        handleVoiceComplete(index, transcription, synthesized, questions)
+                      }
+                      onError={(error) => {
+                        console.error("Voice recording error:", error);
+                      }}
+                    />
+                  </div>
                   <Textarea
                     id={`description-${index}`}
                     placeholder="Ej: Desayuno con frutas y yogurt"
@@ -213,6 +266,19 @@ export function MealPhotoUpload({
                   <p className="text-xs text-neutral-500">
                     {photo.description.length}/500 caracteres
                   </p>
+                  
+                  {/* Voice Result */}
+                  {voiceResults[index] && (
+                    <VoiceResult
+                      transcription={voiceResults[index].transcription}
+                      synthesized={voiceResults[index].synthesized}
+                      questions={voiceResults[index].questions}
+                      onAccept={(description) => handleVoiceAccept(index, description)}
+                      onEdit={(description) => handleVoiceEdit(index, description)}
+                      onReject={() => handleVoiceReject(index)}
+                      context="meal"
+                    />
+                  )}
                 </div>
               </div>
             );

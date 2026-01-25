@@ -29,6 +29,10 @@ frontend/
 │   ├── layout/            # Header, Footer, DashboardLayout
 │   ├── dashboard/         # Componentes específicos de dashboard
 │   └── forms/             # Formularios reutilizables
+│       ├── VoiceRecorder.tsx  # Grabación de audio con MediaRecorder
+│       └── VoiceResult.tsx   # Visualización de resultados de IA con edición iterativa
+│   └── dashboard/         # Componentes específicos de dashboard
+│       └── NutritionTable.tsx  # Tabla de resumen nutricional
 ├── lib/
 │   ├── api-client.ts      # Cliente HTTP con autenticación
 │   ├── calculations.ts    # Cálculos nutricionales
@@ -112,6 +116,35 @@ frontend/
 
 **Base URL:** `process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001/api/v1"`
 
+### Verificación de Roles en Métodos de Datos
+
+Los métodos de datos (`mockDataAPI` en `lib/mock-data.ts`) verifican el rol del usuario actual antes de hacer requests a endpoints restringidos. Esto previene errores 403 cuando pacientes intentan acceder a endpoints que requieren permisos de nutricionista.
+
+**Métodos con verificación de roles:**
+
+- **`getMealPhotos(patientId)`**: 
+  - Si el usuario es paciente, retorna array vacío (el endpoint `/patients/me/dashboard` no incluye mealPhotos)
+  - Si el usuario es nutricionista, usa `/patients/{patientId}` para obtener mealPhotos del paciente
+
+- **`getCalorieEntries(patientId)`**: 
+  - Si el usuario es paciente, usa `/patients/me/dashboard` directamente
+  - Si el usuario es nutricionista, usa `/patients/{patientId}` para obtener entradas de calorías del paciente
+
+- **`getPhysicalActivities(patientId)`**: 
+  - Si el usuario es paciente, usa `/patients/me/dashboard` directamente
+  - Si el usuario es nutricionista, usa `/patients/{patientId}` para obtener actividades físicas del paciente
+
+**Hook con verificación de roles:**
+
+- **`usePatientsForNutritionist(nutritionistId)`**: 
+  - Solo se ejecuta cuando `user?.role === "NUTRITIONIST"`
+  - Si el usuario no es nutricionista, el hook retorna `{ patients: [], loading: false }` sin hacer requests
+  - Esto evita errores 403 cuando pacientes acceden al dashboard
+
+**Flujo de endpoints según rol:**
+- **Pacientes**: Usan endpoints con prefijo `/patients/me/` (propios datos)
+- **Nutricionistas**: Usan endpoints con prefijo `/patients/{patientId}/` (datos de pacientes vinculados)
+
 ### Componentes Principales
 
 **Layout**
@@ -127,9 +160,38 @@ frontend/
 - `PatientCard` - Tarjeta de paciente (vista nutricionista)
 
 **Forms**
-- Formularios para registro de peso, actividad física, fotos de comida
+
+Componentes de formularios reutilizables ubicados en `components/forms/`:
+
+- **`FormInput`**: Input de texto con label, error y helper text opcionales
+  - Props: `label`, `error`, `helperText`, y todas las props estándar de HTML input
+  - Validación visual con estados de error
+  - Genera ID automático basado en label si no se proporciona
+
+- **`FormTextarea`**: Textarea con label opcional, error y helper text
+  - Props: `label?` (opcional), `error?`, `helperText?`, y todas las props estándar de HTML textarea
+  - Si `label` está presente, renderiza un `<Label>` componente
+  - Si `label` es undefined, no renderiza label (útil cuando hay label manual arriba)
+  - Genera ID automático: usa `id` prop si está presente, o genera uno basado en `label` si existe, o genera uno aleatorio si no hay label
+  - Validación visual con estados de error
+
+- **`VoiceRecorder`**: Componente para grabación de audio con MediaRecorder API
+- **`VoiceResult`**: Componente para mostrar transcripción, síntesis de IA, preguntas y edición iterativa con comandos tipo chatbot
+- **`NutritionTable`**: Componente para mostrar tabla nutricional desglosando platos en ingredientes con calorías y macros
+  - Props: `onTranscriptionComplete`, `onError`, `context` ('meal' | 'activity'), `disabled?`
+  - Maneja permisos de micrófono, grabación, y envío automático a backend
+  - Estados: idle, recording, processing, completed, error
+
+- **`VoiceResult`**: Componente para mostrar transcripción, síntesis de IA y preguntas
+  - Props: `transcription`, `synthesized`, `questions?`, `onAccept`, `onEdit`, `onReject`
+  - Muestra transcripción original (collapsible), descripción sintetizada, y preguntas opcionales
+  - Permite aceptar, editar o rechazar la síntesis de IA
+
+**Características generales:**
 - Validación en cliente con feedback visual
 - Manejo de estados de carga y error
+- Integración de voz a texto en descripciones de comidas y actividades físicas
+- Compatibilidad con react-hook-form mediante spread de props (`{...register("field")}`)
 
 ## Correspondencia GUI ↔ Endpoints ↔ Datos
 
@@ -151,6 +213,9 @@ frontend/
 - `/dashboard/registrar-alimentacion` → 
   - `POST /api/v1/patients/me/meal-photos` (subir fotos)
   - `POST /api/v1/patients/me/physical-activities` (registrar actividad)
+  - `POST /api/v1/patients/me/transcribe-audio` (transcripción de voz)
+  - `POST /api/v1/patients/me/synthesize-description` (síntesis con IA)
+  - `POST /api/v1/patients/me/edit-description` (edición iterativa con comandos)
 - `/dashboard/recomendaciones` → 
   - `GET /api/v1/patients/me/recommendations` (con query param `type`)
   - `PATCH /api/v1/patients/me/recommendations/:id/read` (marcar como leída)
@@ -162,6 +227,7 @@ frontend/
   - `PATCH /api/v1/patients/:patientId/meal-photos/:photoId/calories` (asignar calorías)
   - `PATCH /api/v1/patients/:patientId/physical-activities/:activityId/calories` (corregir calorías)
   - `POST /api/v1/patients/:patientId/recommendations` (crear recomendación)
+  - `GET /api/v1/patients/:patientId/meal-photos/:photoId/nutrition-table` (tabla nutricional)
 
 ### Mapeo de Endpoints a Entidades de Datos
 
@@ -262,6 +328,8 @@ flowchart LR
 - `/dashboard/registrar-alimentacion` → 
   - `POST /api/v1/patients/me/meal-photos` (multipart/form-data)
   - `POST /api/v1/patients/me/physical-activities`
+  - `POST /api/v1/patients/me/transcribe-audio` (transcripción de voz)
+  - `POST /api/v1/patients/me/synthesize-description` (síntesis con IA)
 - `/dashboard/recomendaciones` → 
   - `GET /api/v1/patients/me/recommendations?type=ALL|NUTRITIONIST|AI`
   - `PATCH /api/v1/patients/me/recommendations/:id/read`
@@ -303,6 +371,9 @@ flowchart LR
 - ✅ Cálculos de BMI y balance calórico
 - ✅ Asignación de calorías a fotos (nutricionista)
 - ✅ Corrección de calorías de actividades (nutricionista)
+- ✅ Grabación de voz para descripciones (comidas y actividades físicas)
+- ✅ Transcripción de audio con OpenAI Whisper
+- ✅ Síntesis inteligente de descripciones con GPT-4o (personalidad de nutricionista)
 
 ### Limitaciones Conocidas
 - Cálculos realizados en cliente (no persistidos)

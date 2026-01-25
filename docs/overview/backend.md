@@ -36,6 +36,8 @@ backend/
 │   │   ├── validators.ts        # Schemas Zod
 │   │   ├── date-helpers.ts      # Helpers de fechas
 │   │   └── nutritionist-code.ts # Generación de códigos
+│   ├── services/
+│   │   └── openai.service.ts    # Servicio OpenAI (Whisper + GPT-4o)
 │   └── server.ts                # Entry point Express
 ├── prisma/
 │   ├── schema.prisma           # Schema de BD
@@ -166,7 +168,38 @@ backend/
 - Fecha: se establece automáticamente como `getTodayUTC()` (fecha actual en UTC midnight)
 - **Nota:** No se acepta fecha en el body del request; la fecha siempre es la actual
 
-**Total: 19 endpoints implementados**
+### Voz a Texto (3 endpoints)
+
+**POST `/api/v1/patients/me/transcribe-audio`**
+- Transcribe audio usando OpenAI Whisper API
+- Recibe archivo de audio (multipart/form-data)
+- Valida formato (webm, mp3, wav, ogg, m4a) y tamaño (máx 10MB)
+- Retorna transcripción en texto
+
+**POST `/api/v1/patients/me/synthesize-description`**
+- Sintetiza transcripción usando GPT-4o con personalidad de nutricionista
+- Preserva TODOS los detalles sin resumir
+- Conocimiento de gastronomía ecuatoriana tradicional
+- Body: `{ transcription: string, context: 'meal' | 'activity' }`
+- Retorna: `{ description: string, questions?: string[] }`
+
+**POST `/api/v1/patients/me/edit-description`**
+- Edita descripción usando comandos naturales tipo chatbot
+- Comandos soportados: "resume", "mejora", "omite [parte]", "agrega [detalle]", etc.
+- Body: `{ description: string, command: string, context: 'meal' | 'activity' }`
+- Retorna: `{ description: string }`
+
+### Tabla Nutricional (1 endpoint)
+
+**GET `/api/v1/patients/:patientId/meal-photos/:photoId/nutrition-table`**
+- Genera tabla nutricional desglosando platos en ingredientes
+- Solo para nutricionistas (valida pertenencia del paciente)
+- Requiere que la foto tenga descripción
+- Usa GPT-4o con conocimiento de gastronomía ecuatoriana
+- Retorna tabla con: elemento, porción aproximada, macro, calorías
+- Ejemplo: "tigrillo" se desglosa en plátano verde, huevos, queso con cantidades y calorías
+
+**Total: 23 endpoints implementados**
 
 **Desglose:**
 - Autenticación: 4 endpoints
@@ -176,6 +209,8 @@ backend/
 - Calorías: 3 endpoints
 - Recomendaciones: 2 endpoints
 - Dashboard Nutricionista: 3 endpoints
+- Voz a Texto: 3 endpoints
+- Tabla Nutricional: 1 endpoint
 
 ## Middleware
 

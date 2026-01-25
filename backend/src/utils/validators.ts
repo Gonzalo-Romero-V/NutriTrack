@@ -49,7 +49,7 @@ export const createWeightRecordSchema = z.object({
 
 export const createPhysicalActivitySchema = z.object({
   description: z.string().min(1, 'Description is required'),
-  estimatedCalories: z.number().int().positive('Estimated calories must be greater than 0'),
+  estimatedCalories: z.number().int().nonnegative('Estimated calories must be 0 or greater').optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
@@ -73,5 +73,20 @@ export const updateMealPhotoCaloriesSchema = z.object({
 
 export const updatePhysicalActivityCaloriesSchema = z.object({
   estimatedCalories: z.number().int().positive('Estimated calories must be greater than 0'),
+});
+
+export const synthesizeDescriptionSchema = z.object({
+  transcription: z.string().min(1, 'Transcription is required').max(2000, 'Transcription must be 2000 characters or less'),
+  context: z.enum(['meal', 'activity'], {
+    errorMap: () => ({ message: 'Context must be either "meal" or "activity"' }),
+  }),
+});
+
+export const editDescriptionSchema = z.object({
+  description: z.string().min(1, 'Description is required').max(2000, 'Description must be 2000 characters or less'),
+  command: z.string().min(1, 'Command is required').max(500, 'Command must be 500 characters or less'),
+  context: z.enum(['meal', 'activity'], {
+    errorMap: () => ({ message: 'Context must be either "meal" or "activity"' }),
+  }),
 });
 

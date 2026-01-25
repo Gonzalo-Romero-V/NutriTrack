@@ -346,12 +346,20 @@ export const mockDataAPI = {
 
   // Meal photos
   getMealPhotos: async (patientId: string): Promise<MealPhoto[]> => {
+    // Check if current user is a patient - if so, mealPhotos are not available via /patients/{id}
+    // Dashboard endpoint doesn't return mealPhotos, so return empty array for patients
+    const currentUser = await mockDataAPI.getCurrentUser();
+    if (currentUser?.role === "PATIENT") {
+      // Dashboard endpoint doesn't return mealPhotos, and /patients/{id} requires nutritionist role
+      // Return empty array for patients (mealPhotos not used in patient dashboard anyway)
+      return [];
+    }
+    
     try {
-      // For patient, use own patientId; for nutritionist viewing patient, use patientId param
+      // For nutritionist viewing patient, use patientId param
       const response = await apiRequest<{
         mealPhotos: any[];
       }>(`/patients/${patientId}`);
-
       return response.mealPhotos.map((p) => ({
         id: p.id,
         date: p.date,
@@ -360,7 +368,7 @@ export const mockDataAPI = {
         description: p.description,
         calories: p.calories || undefined,
       }));
-    } catch (error) {
+    } catch (error: any) {
       // If endpoint fails, return empty array
       return [];
     }
@@ -406,26 +414,31 @@ export const mockDataAPI = {
   getPhysicalActivities: async (
     patientId: string
   ): Promise<PhysicalActivity[]> => {
+    // Check if current user is a patient - if so, use dashboard endpoint directly
+    const currentUser = await mockDataAPI.getCurrentUser();
+    if (currentUser?.role === "PATIENT") {
+      // Use dashboard endpoint directly for patients
+      try {
+        const dashboard = await getPatientDashboard();
+        return dashboard.physicalActivities;
+      } catch (error: any) {
+        return [];
+      }
+    }
+    
     try {
-      // Try to get from patient detail endpoint (works for both patient and nutritionist)
+      // For nutritionist viewing patient, use patient detail endpoint
       const response = await apiRequest<{
         physicalActivities: any[];
       }>(`/patients/${patientId}`);
-
       return response.physicalActivities.map((a) => ({
         id: a.id,
         date: a.date,
         description: a.description,
         estimatedCalories: a.estimatedCalories,
       }));
-    } catch (error) {
-      // Fallback to dashboard (for patient viewing own data)
-      try {
-        const dashboard = await getPatientDashboard();
-        return dashboard.physicalActivities;
-      } catch {
-        return [];
-      }
+    } catch (error: any) {
+      return [];
     }
   },
 
@@ -433,9 +446,7 @@ export const mockDataAPI = {
     patientId: string,
     activity: Omit<PhysicalActivity, "id" | "estimatedCalories">
   ): Promise<PhysicalActivity> => {
-    // Calculate estimated calories in frontend
-    const estimatedCalories = estimateCaloriesBurned(activity.description);
-
+    // Backend will estimate calories with AI if not provided
     // Convert date from ISO string to YYYY-MM-DD if needed
     const date =
       activity.date && activity.date.includes("T")
@@ -448,11 +459,12 @@ export const mockDataAPI = {
       date: string;
       description: string;
       estimatedCalories: number;
+      aiEstimated?: boolean;
+      questions?: string[];
     }>("/patients/me/physical-activities", {
       method: "POST",
       body: JSON.stringify({
         description: activity.description,
-        estimatedCalories,
         date,
       }),
     });
@@ -462,6 +474,8 @@ export const mockDataAPI = {
       date: response.date,
       description: response.description,
       estimatedCalories: response.estimatedCalories,
+      aiEstimated: response.aiEstimated,
+      questions: response.questions,
     };
   },
 
@@ -480,26 +494,31 @@ export const mockDataAPI = {
 
   // Calorie entries
   getCalorieEntries: async (patientId: string): Promise<CalorieEntry[]> => {
+    // Check if current user is a patient - if so, use dashboard endpoint directly
+    const currentUser = await mockDataAPI.getCurrentUser();
+    if (currentUser?.role === "PATIENT") {
+      // Use dashboard endpoint directly for patients
+      try {
+        const dashboard = await getPatientDashboard();
+        return dashboard.calorieEntries;
+      } catch (error: any) {
+        return [];
+      }
+    }
+    
     try {
-      // Try to get from patient detail endpoint (works for both patient and nutritionist)
+      // For nutritionist viewing patient, use patient detail endpoint
       const response = await apiRequest<{
         calorieEntries: any[];
       }>(`/patients/${patientId}`);
-
       return response.calorieEntries.map((e) => ({
         id: e.id,
         date: e.date,
         calories: e.calories,
         source: "NUTRITIONIST" as const, // Backend only has NUTRITIONIST
       }));
-    } catch (error) {
-      // Fallback to dashboard (for patient viewing own data)
-      try {
-        const dashboard = await getPatientDashboard();
-        return dashboard.calorieEntries;
-      } catch {
-        return [];
-      }
+    } catch (error: any) {
+      return [];
     }
   },
 

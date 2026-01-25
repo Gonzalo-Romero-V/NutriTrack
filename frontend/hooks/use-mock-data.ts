@@ -303,7 +303,7 @@ export function usePatientsForNutritionist(
           nutritionistId
         );
         setPatients(patientList);
-      } catch (error) {
+      } catch (error: any) {
         setPatients([]);
       } finally {
         setLoading(false);

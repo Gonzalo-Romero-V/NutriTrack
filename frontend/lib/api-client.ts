@@ -143,3 +143,77 @@ export async function apiMultipartRequest<T>(
   return response.json();
 }
 
+/**
+ * Transcribe audio file using OpenAI Whisper
+ */
+export async function transcribeAudio(
+  audioFile: File
+): Promise<{ transcription: string }> {
+  const formData = new FormData();
+  formData.append("audio", audioFile);
+
+  return apiMultipartRequest<{ transcription: string }>(
+    "/patients/me/transcribe-audio",
+    formData
+  );
+}
+
+/**
+ * Synthesize description from transcription using GPT-4o
+ */
+export async function synthesizeDescription(
+  transcription: string,
+  context: "meal" | "activity"
+): Promise<{ description: string; questions?: string[] }> {
+  return apiRequest<{ description: string; questions?: string[] }>(
+    "/patients/me/synthesize-description",
+    {
+      method: "POST",
+      body: JSON.stringify({ transcription, context }),
+    }
+  );
+}
+
+/**
+ * Edit description using natural language commands (chatbot-style)
+ */
+export async function editDescription(
+  description: string,
+  command: string,
+  context: "meal" | "activity"
+): Promise<{ description: string }> {
+  return apiRequest<{ description: string }>(
+    "/patients/me/edit-description",
+    {
+      method: "POST",
+      body: JSON.stringify({ description, command, context }),
+    }
+  );
+}
+
+/**
+ * Get nutrition table for a meal photo (nutritionist only)
+ */
+export async function getNutritionTable(
+  patientId: string,
+  photoId: string
+): Promise<{
+  title: string;
+  items: Array<{
+    element: string;
+    portion: string;
+    macro: string;
+    calories: number;
+  }>;
+}> {
+  return apiRequest<{
+    title: string;
+    items: Array<{
+      element: string;
+      portion: string;
+      macro: string;
+      calories: number;
+    }>;
+  }>(`/patients/${patientId}/meal-photos/${photoId}/nutrition-table`);
+}
+

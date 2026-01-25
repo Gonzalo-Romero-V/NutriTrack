@@ -7,18 +7,18 @@ import { cn } from "@/lib/utils";
 
 export interface FormTextareaProps
   extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
-  label: string;
+  label?: string;
   error?: string;
   helperText?: string;
 }
 
 const FormTextarea = React.forwardRef<HTMLTextAreaElement, FormTextareaProps>(
   ({ className, label, error, helperText, id, ...props }, ref) => {
-    const textareaId = id || `textarea-${label.toLowerCase().replace(/\s+/g, "-")}`;
+    const textareaId = id || (label ? `textarea-${label.toLowerCase().replace(/\s+/g, "-")}` : `textarea-${Math.random().toString(36).substring(7)}`);
 
     return (
       <div className="space-y-2">
-        <Label htmlFor={textareaId}>{label}</Label>
+        {label && <Label htmlFor={textareaId}>{label}</Label>}
         <Textarea
           id={textareaId}
           ref={ref}

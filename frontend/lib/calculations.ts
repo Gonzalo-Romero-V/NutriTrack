@@ -112,7 +112,7 @@ export function calculateBMI(weight: number, height: number): number {
  */
 export function getBMIStatus(bmi: number): {
   label: string;
-  color: "success" | "warning" | "error";
+  color: "success" | "warning" | "destructive";
 } {
   if (bmi < 18.5) {
     return { label: "Bajo peso", color: "warning" };
@@ -121,7 +121,7 @@ export function getBMIStatus(bmi: number): {
   } else if (bmi < 30) {
     return { label: "Sobrepeso", color: "warning" };
   } else {
-    return { label: "Obesidad", color: "error" };
+    return { label: "Obesidad", color: "destructive" };
   }
 }
 
